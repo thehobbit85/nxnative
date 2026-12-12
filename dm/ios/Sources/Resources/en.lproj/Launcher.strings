@@ -63,6 +63,7 @@
 "setting.DM_LANG.option.zh-Hant" = "Traditional Chinese";
 "setting.DM_LANG.option.zh-Hans" = "Simplified Chinese";
 "setting.DM_LANG.option.pt-BR" = "Brazilian Portuguese";
+"setting.DM_AUDIO_MUTE.label" = "Mute sound";
 "setting.DM_FULLSCREEN.label" = "Display mode";
 "setting.DM_FULLSCREEN.option.0" = "Window";
 "setting.DM_FULLSCREEN.option.1" = "Fullscreen";
