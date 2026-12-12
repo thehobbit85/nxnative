@@ -21,6 +21,7 @@
 #   · G2S (Koei Tecmo's KTGL, Hyrule Warriors: Age of Calamity): GLSLC compiler outputs inside the IDRK entries of the RDB data files (zlib in chunks), see idrk_shaders;
 #       ROMANCE OF THE THREE KINGDOMS 8 REMAKE's newer RDB keeps them in .fdata files (a PDRK header, then IDRK entries of zlib or LZ4 chunks)
 #   · SPKG (the older KTGL of Fire Emblem: Three Houses): shader packages of G2S containers, loose and inside the LINKDATA archive DATA0.bin / DATA1.bin, see kt_shaders and linkdata_jobs
+#   · LNK (Team Ninja, DEAD OR ALIVE Xtreme 3 Scarlet): GLSLC outputs in the tdpack and G2S entries of the .lnk archives (zlib in chunks), see lnk_jobs and lnk_inflate
 #   · SDF (Capcom's RE Engine, Monster Hunter Rise): shader definitions inside the PAK archives (KPKA, entries zstd / deflate compressed), only the newest copy of each path, see kpka.py
 #   · Trinity packs (Game Freak, Pokémon Legends: Z-A): BNSH inside the files of arc/data.trpfs (Oodle Mermaid, decoded by the game's own decoder in the Mac host), see trpfs_jobs and trinity_shaders
 #   · SPK (Capcom's MT Framework, The Great Ace Attorney Chronicles): the shader package inside an ARC archive (zlib entries), code area + control section per shader, see mtarc_members and mtspk_shaders
@@ -1286,6 +1287,66 @@ def linkdata_shaders(path, rel, rng, out):
         for i in range(*rng):
             off, n, stored, comp = struct.unpack_from('<QQQQ', idx, i * 32)
             if n: kt_shaders(d[off:off + (stored if comp else n)], f'/{rel}#{i}', out)
+
+LNK, LNK_MAGIC = 'lnk', re.compile(rb'b\d{3}\0{4}')
+LNK_HEAD, LNK_ENTRY = struct.Struct('<8s3Q'), struct.Struct('<4Q')
+def lnk_inflate(d, size):
+    """A compressed .lnk entry (lnk_jobs): chunks of 16 KB inflated (the last shorter), each a u32 whose low 15 bits are the stored length and whose bit 15 says one zlib stream (else plain
+    bytes), the next chunk at 16-byte alignment. → (what inflated, None or why that is not the size bytes the entry says)"""
+    out, n, o, why = [], 0, 0, None
+    while n < size:
+        word, = struct.unpack_from('<I', d, o) if o + 4 <= len(d) else (0,)
+        stored = word & 0x7fff
+        if not stored or word >> 16 or o + 4 + stored > len(d): why = f'no whole chunk at {o:#x} of its {len(d):#x} stored bytes'; break
+        c = d[o + 4:o + 4 + stored]
+        if word & 0x8000:
+            try: c = zlib.decompress(c)
+            except zlib.error as e: why = f'the chunk at {o:#x} of its {len(d):#x} stored bytes: {e}'; break
+        out.append(c); n += len(c); o = (o + 4 + stored + 15) & ~15
+    return b''.join(out), None if n == size else f'{n:#x} bytes inflated, the entry says {size:#x}' + (f' ({why})' if why else '')
+
+def lnk_jobs(files, heads, parts=64):
+    """Team Ninja's .lnk archives (DEAD OR ALIVE Xtreme 3 Scarlet: all of its RomFS, 00/data_00.lnk … 06/data_06.lnk, the first with 7,099 entries): 'b' + three digits + four zeros, u64 entry
+    count, u64 archive length, u64 alignment (0x800); then the 32-byte entries of LINKDATA's index (linkdata_jobs): {u64 offset, u64 inflated length, u64 stored length, u64 compressed}.
+    → ([(path, rel, (LNK, first entry, end entry)), …] in ranges of about equal stored size, the archives' paths). An archive whose table does not fit it gets one job that reports it"""
+    archives, jobs = [], []
+    for p, r in files:
+        if not r.lower().endswith('.lnk') or not LNK_MAGIC.fullmatch(heads[p]): continue
+        size = os.path.getsize(p)
+        with open(p, 'rb') as f:
+            head = f.read(LNK_HEAD.size)
+            n = LNK_HEAD.unpack(head)[1] if len(head) == LNK_HEAD.size else -1
+            fits = n >= 0 and LNK_HEAD.size + n * LNK_ENTRY.size <= size
+            archives.append((p, r, [min(e[2] if e[3] else e[1], size) for e in LNK_ENTRY.iter_unpack(f.read(n * LNK_ENTRY.size))] if fits else None))
+    step = sum(sum(lens) for _, _, lens in archives if lens) / parts
+    for p, r, lens in archives:
+        if lens is None: jobs.append((p, r, (LNK, None, None))); continue
+        lo = total = 0
+        for i, ln in enumerate(lens, 1):
+            total += ln
+            if total >= step > 0 or i == len(lens): jobs.append((p, r, (LNK, lo, i))); lo, total = i, 0
+    return jobs, {p for p, _, _ in archives}
+
+def lnk_shaders(path, rel, lo, hi, out):
+    """A range of one .lnk archive's entries (lnk_jobs), each inflated and scanned on its own (kt_shaders). An entry that does not inflate to its length is scanned as far as it reads, and reported
+    → scan_each's extra"""
+    if lo is None: red(f'/{rel}: its entry table does not fit the {os.path.getsize(path):#x} bytes of the archive')
+    size = os.path.getsize(path)
+    with open(path, 'rb') as f:
+        f.seek(LNK_HEAD.size + lo * LNK_ENTRY.size)
+        ents = list(LNK_ENTRY.iter_unpack(f.read((hi - lo) * LNK_ENTRY.size)))
+        def read(off, n, stored, comp):
+            ln, there = stored if comp else n, max(size - off, 0)
+            f.seek(min(off, size)); d = f.read(min(ln, there))
+            d, why = lnk_inflate(d, n) if comp else (d, None)
+            return d, why if ln <= there else f'{ln:#x} bytes at {off:#x} lie outside the {size:#x} bytes of the archive'
+        def scan(inflated, label, out):
+            d, why = inflated
+            try: kt_shaders(d, label, out)
+            except (Exception, SystemExit):   # red() is a SystemExit
+                if not why: raise   # else a container cut short by the same damage: why says more
+            if why: raise ValueError(why)
+        return scan_each(((f'/{rel}#{i}', lambda e=e: read(*e)) for i, e in enumerate(ents, lo) if e[1] and (e[2] or not e[3])), out, scan, note='scanned as far as it reads')
 
 PKZL, PGDAT = b'pkzl', b'DAT\0'
 PG_STAGES = {b'VSO\0': 'vs', b'HSO\0': 'hs', b'DSO\0': 'ds', b'GSO\0': 'gs', b'PSO\0': 'ps', b'CSO\0': 'cs'}
@@ -4670,15 +4731,19 @@ def ue_legacy_jobs(files, parts=64, mains=()):
 
 _PAKS = {}
 def ue_packages(items, out, shown=8):
-    """Cooked packages [(label, read() → bytes)] of one job, each scanned on its own: one that does not read costs that package, not the rest of its job (a job is about 1/64 of a pak's bytes, up to
-    thousands of files), and only the first few of a job get a line, as a host that is gone fails every package after it, each with its output.
+    """Cooked packages [(label, read() → bytes)] of one job, each scanned for inline shader records (scan_each)"""
+    return scan_each(items, out, ue_inline_shaders, shown)
+
+def scan_each(items, out, scan, shown=8, note='its shaders are left out'):
+    """Members [(label, read())] of one job, each scanned on its own (scan(what read gave, label, out)): one that does not read costs that member, not the rest of its job (a job is about 1/64 of a
+    pak's bytes, up to thousands of files), and only the first few of a job get a line, as a host that is gone fails every package after it, each with its output.
     → extra for scan_file's result: ('unreadable', the first reason, how many), or None"""
     first, lost = '', 0
     for label, read in items:
-        try: ue_inline_shaders(read(), label, out)
+        try: scan(read(), label, out)
         except (Exception, SystemExit) as e:   # red() is a SystemExit
             why = unreadable_why(e, label); first = first or why; lost += 1
-            if lost <= shown: print(f'[RED] {why} (its shaders are left out)', flush=True)
+            if lost <= shown: print(f'[RED] {why} ({note})', flush=True)
     return ('unreadable', first, lost) if lost else None
 
 def ue_legacy_shaders(path, rel, names, out, key=None):
@@ -6811,6 +6876,9 @@ def scan_file_in(args):
     if len(args) > 2 and head[:4] == b'BDF3':   # entries of a FromSoftware dvdbnd archive (bdt_jobs)
         bdt_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == LNK:   # a range of a Team Ninja .lnk archive's entries (lnk_jobs)
+        lost = lnk_shaders(path, rel, args[2][1], args[2][2], found)
+        return rel, uniq_keys(found), var_pairs(found), lost or trees
     if len(args) > 2:   # a range of LINKDATA entries (linkdata_jobs)
         linkdata_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -7241,8 +7309,9 @@ def plan_jobs(files, heads, romfs_v, main_v):
     tt_jobs, ttdats = ttdat_jobs(files)   # TT Games' DATs: only indexed .nnx_shaders, Oodle through the game's own decoder
     dn_jobs, datnxs = datnx_jobs(files)   # TT Games / Double Eleven .DATNX archives: raw and LZHAM resources probed with ttdat_programs
     pk_jobs, pkas = falcom_pka_jobs(starting(FALCOM_PKA))   # PH3/Falcom deduplicated .pka archives (Trails into Reverie)
-    big += vc_work + ea_work + diesel_work + pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + mv_jobs + d3_jobs + ca_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + fg_jobs + pd_jobs + rp_jobs + ls_jobs + kt_jobs + tt_jobs + dn_jobs + pk_jobs + idcl_jobs(idcl_files)
-    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in mvgls and p not in d3s and p not in cascs and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in forges and p not in pdats and p not in rpfs and p not in lsps and p not in kits and p not in ttdats and p not in datnxs and p not in ea_paths and p not in pkas]
+    tn_jobs, lnks = lnk_jobs(files, heads)   # Team Ninja's .lnk archives (DEAD OR ALIVE Xtreme 3 Scarlet): the entries in ranges
+    big += vc_work + ea_work + diesel_work + pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + mv_jobs + d3_jobs + ca_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + fg_jobs + pd_jobs + rp_jobs + ls_jobs + kt_jobs + tt_jobs + dn_jobs + pk_jobs + tn_jobs + idcl_jobs(idcl_files)
+    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in mvgls and p not in d3s and p not in cascs and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in forges and p not in pdats and p not in rpfs and p not in lsps and p not in kits and p not in ttdats and p not in datnxs and p not in ea_paths and p not in pkas and p not in lnks]
     return big, files
 
 
