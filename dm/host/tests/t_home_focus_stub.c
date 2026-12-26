@@ -1,0 +1,15 @@
+// What front_mac.m and hle_oe.c call of the rest of the host, for t_home_focus_mac: stubs that do nothing and answer 0. A new call there adds its name here
+#define S(name) long name(void) { return 0; }
+S(dm_account_pushed_users) S(dm_amiibo_name) S(dm_amiibo_remove) S(dm_amiibo_scan) S(dm_audio_mute_set) S(dm_audio_muted) S(dm_audio_pause) S(dm_audio_suspend)
+S(dm_audren_pause) S(dm_cheat_flags_at) S(dm_cheat_kind_at) S(dm_cheat_name_at) S(dm_cheat_note_at) S(dm_cheat_on_at) S(dm_cheat_preview) S(dm_cheat_section_at)
+S(dm_cheat_toggle) S(dm_cheat_type_at) S(dm_cheat_value_bounds) S(dm_cheat_value_get) S(dm_cheat_value_set) S(dm_cheat_why_at) S(dm_cheats_build)
+S(dm_cheats_dir_path) S(dm_cheats_found) S(dm_cheats_master) S(dm_cheats_master_set) S(dm_cheats_ncheats) S(dm_cheats_nothers) S(dm_cheats_nskipped)
+S(dm_cheats_nsources) S(dm_cheats_other) S(dm_cheats_other_version) S(dm_cheats_reload) S(dm_cheats_report) S(dm_cheats_safe) S(dm_cheats_safe_restore)
+S(dm_cheats_skipped_name) S(dm_cheats_skipped_why) S(dm_cheats_source) S(dm_cheats_version) S(dm_fstep_settle) S(dm_game_imports) S(dm_gfx_capture_cancel)
+S(dm_gfx_capture_next) S(dm_gfx_quit_begin) S(dm_gfx_suspend) S(dm_haptics_apple_controller) S(dm_haptics_apple_init) S(dm_haptics_apple_set_sink)
+S(dm_hid_opmode_changed) S(dm_host_shutdown) S(dm_host_shutdown_then) S(dm_input_set) S(dm_joy_attach) S(dm_joy_npad) S(dm_joy_set) S(dm_lan_apply_saved_peers)
+S(dm_lan_discovery_start) S(dm_motion_clear) S(dm_motion_clear_hid) S(dm_motion_clear_joy) S(dm_motion_set) S(dm_motion_set_hid) S(dm_motion_set_joy)
+S(dm_pad_players) S(dm_pad_set) S(dm_player_npad) S(dm_players_reported) S(dm_sdk_ounce) S(dm_stick_motion_enabled) S(dm_stick_motion_set) S(dm_switch2_active)
+S(dm_switch2_pads) S(dm_switch2_rumble) S(dm_switch2_start) S(dm_touch_set) S(dm_vi_docked_res) S(guest_clock_freeze_for) S(guest_sym) S(hle_bind_system_event)
+S(hle_clear_system_event) S(hle_destroy_system_event) S(hle_signal_system_event) S(mtl_hdr_game_native) S(mtl_hdr_mode_allowed) S(mtl_hdr_mode_next)
+S(mtl_hdr_mode_shown) S(mtl_hdr_requested) S(mtl_hdr_set_requested) S(mtl_link_vrr_120_hz) S(mtl_present_edr) S(save_sync_choice_used)

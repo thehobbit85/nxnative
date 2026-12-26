@@ -89,6 +89,9 @@ run: $(B)/t_game_profile $(B)/t_mii $(B)/t_net_eventfd $(B)/t_language $(B)/t_mo
 	TMPDIR="$(abspath $(B))" $(B)/t_album $(QUIET)
 	$(B)/t_home_quit
 	$(B)/t_home_quit_mac
+	DM_PAD_BACKGROUND=0 $(B)/t_home_focus_mac $(QUIET)
+	DM_PAD_BACKGROUND=1 $(B)/t_home_focus_mac $(QUIET)
+	DM_PAD_BACKGROUND=1 DM_FOCUS_KEEP=0 $(B)/t_home_focus_mac $(QUIET)
 	$(B)/t_err_dialog_mac
 	$(B)/t_user_select_mac
 	$(B)/t_ctrl_prompt
@@ -440,6 +443,12 @@ $(B)/t_home_quit: t_home_quit.c ../home_quit.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -I.. -o $@ t_home_quit.c
 $(B)/t_home_quit_mac: t_home_quit_mac.m ../home_quit_mac.h | $(B)
 	$(CLANG) -O1 -g -fobjc-arc -Wall -Werror -Wno-unused-function -I.. -o $@ t_home_quit_mac.m -framework Cocoa -framework QuartzCore
+# The whole Mac front end (front_mac.m) with the host's nn::oe behind it. What else of the host it calls does nothing here (t_home_focus_stub.c)
+run: $(B)/t_home_focus_mac
+$(B)/t_home_focus_mac: t_home_focus_mac.m t_home_focus_oe.c t_home_focus_stub.c ../front_mac.m ../hle_oe.c $(wildcard ../*.h) | $(B)
+	$(CLANG) -O1 -g -fobjc-arc -Wall -Wno-unused-function -Wno-arc-retain-cycles -I.. $(GINC) -c -o $@.o t_home_focus_mac.m
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -I.. $(GINC) -c -o $@_oe.o t_home_focus_oe.c
+	$(CLANG) -g -o $@ $@.o $@_oe.o t_home_focus_stub.c -framework Cocoa -framework QuartzCore -framework Metal -framework GameController -framework IOKit -framework IOUSBHost -framework UniformTypeIdentifiers
 run: $(B)/t_err_dialog_mac
 $(B)/t_err_dialog_mac: t_err_dialog_mac.m ../err_dialog_mac.h ../modal_alert_mac.h ../front_mac_input.h | $(B)
 	$(CLANG) -O1 -g -fobjc-arc -Wall -Werror -Wno-unused-function -I.. -o $@ t_err_dialog_mac.m -framework Cocoa
