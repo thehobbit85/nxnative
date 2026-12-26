@@ -891,6 +891,20 @@ HLE_FORCE("_ZN2nn5audio20FlushAudioOutBuffersEPNS0_8AudioOutE", "flush queued au
     pthread_mutex_unlock(&g_aos_lock);
     return flushed;
 }
+// Return the queued buffers of an output that may go on playing: its consumer must be out of the queue meanwhile. The AudioUnit keeps running and a callback that comes now plays
+// silence, as it would on the empty queue. Stopping the unit instead would let the silent sink take what the game writes next until the unit called back again.
+static void au_purge(aout *a) {
+    pthread_mutex_lock(&g_aos_lock);
+    if (queued_pcm_blocks(a)) {
+        int backend = a->backend;
+        if (backend == BK_AU) au_quiesce_device(a);
+        if (backend == BK_NULL) null_stop(a);
+        au_release_pending(a);
+        if (backend == BK_AU) atomic_store_explicit(&a->hold_device, 0, memory_order_release);
+        if (backend == BK_NULL) null_start(a);
+    }
+    pthread_mutex_unlock(&g_aos_lock);
+}
 static void au_close(void *g, void *lr) {
     au_note(ao(g), "Close", lr);
     au_stop_at(g, NULL);
@@ -1417,7 +1431,7 @@ HLE_FORCE("_ZN2nn5audio16StopOutputStreamEPNS0_16OutputStreamTypeE", "stop the s
 HLE_FORCE("_ZN2nn5audio17PurgeOutputStreamEPNS0_16OutputStreamTypeE", "drop the frames not yet played", void, h_os_Purge, void *g) {
     ostream *o = os_of(g);
     pthread_mutex_lock(&o->m); os_reclaim(o); pthread_mutex_unlock(&o->m);   // the released queue holds every block from here on, room for the pending ones too
-    pthread_mutex_lock(&g_aos_lock); au_release_pending(ao(o->key)); pthread_mutex_unlock(&g_aos_lock);
+    au_purge(ao(o->key));
     pthread_mutex_lock(&o->m); os_reclaim(o); pthread_mutex_unlock(&o->m);
 }
 HLE_FORCE("_ZN2nn5audio17CloseOutputStreamEPNS0_16OutputStreamTypeE", "close the stream's output", void, h_os_Close, void *g) {
