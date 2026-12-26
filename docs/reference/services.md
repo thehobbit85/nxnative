@@ -1420,6 +1420,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Check:** `testSoftwareKeyboardOpensOverAnotherAlert` and `testAlertsWaitForPresentationAndDismissalTransitions` in the [Duo harness](../../dm/ios/tests/duo/README.md) (built against iOS 27.3 Simulator and Device SDKs; PR #4498 ran `testSoftwareKeyboardOpensOverAnotherAlert` in the iOS 27.2 Simulator, while the transition cases are build-checked and awaiting a live Simulator run). No game was run.
 - **Found on:** reading the code (PR #4498).
 
+### On iOS the software keyboard accepted text under the game's minimum length
+
+- **Symptom:** on an iPhone or iPad the game asks for at least N characters and gets a shorter or empty text with an OK result; the log has `swkbd: title '…' … min 3 → OK 'A'`.
+- **Cause:** `ShowKeyboardArg`'s minimum length (+0x3b0) reaches the front ends as `g_swkbd_min_chars` (`hle_swkbd.c`). The Mac's `front_text_input` honours it, the iOS one (`front_ios.m`) never read it. On hardware the applet keeps OK disabled until the text is long enough, so a game never sees a shorter one.
+- **Fix:** general: the iOS box keeps OK disabled while its text is shorter, from the initial text on and after every edit, counted in UTF-16 units as on the Mac, and says how many characters are needed when it is more than one. Return in the field does nothing until then: with OK only disabled UIKit runs Cancel for it, and with OK as the alert's `preferredAction` it runs OK although it is disabled (iOS 27.2 Simulator), so the field's delegate refuses it (`textFieldShouldReturn:`). Cancel always works. A keyboard without a minimum, the inline keyboard's box included, is unchanged. The maximum length is cut from the returned text for both front ends (`swkbd_show`).
+- **Found on:** reading the code; no game was run.
+- **Check:** the four `testSoftwareKeyboard…` cases on the minimum length in the [Duo harness](../../dm/ios/tests/duo/README.md) (`KeepsOKDisabledUntilTheTextIsLongEnough`, `ReturnKeyNeedsTheMinimumLength`, `CountsTheInitialTextInUTF16Units`, `CancelAndNoMinimumLength`), which run `swkbd_show` and `front_text_input` together.
+
 ### The software keyboard reads the SDK's work buffer
 
 - **Symptom:** `CRASH sig=11` in `swkbd_u16_to_u8` under `swkbd_show` when the player opens the world-name keyboard. On SDK 18 and later: the keyboard opens without the text the game set (`swkbd: title '…' initial '' limit …` while the game had called `SetInitialText`).
